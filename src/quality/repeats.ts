@@ -1,12 +1,18 @@
 import { visitLayout, type SurveyPlan } from '../design/plan';
-import type { Observation } from '../observations/readings';
+import type { CoverReading, Observation } from '../observations/readings';
+import { coverGap, gapLabel, thresholdVerdict, type ThresholdVerdict } from '../observations/cover';
 
 export type PairReading = {
   taxonId: string;
-  firstPercent: number;
-  secondPercent: number;
-  difference: number;
+  firstPercent: number | null;
+  secondPercent: number | null;
+  minimumGap: number;
+  maximumGap: number;
+  gapText: string;
+  verdict: ThresholdVerdict;
+  // Kept for existing exports that filter on a boolean threshold flag.
   exceedsThreshold: boolean;
+  uncertain: boolean;
 };
 
 export type RepeatPair = {
@@ -41,7 +47,7 @@ export function collectPairs(
     entries.push(observation);
     byCell.set(observation.cellId, entries);
   }
-  const taxa = plan.targetTaxa.filter((taxonId) => !query.taxonId || query.taxonId === taxonId);
+  const taxa = plan.targetTaxa.filter((taxonId) => !query.taxonId || taxonId === taxonId);
   const results: RepeatPair[] = [];
   for (const cell of cells) {
     const entries = byCell.get(cell.id) ?? [];
@@ -52,7 +58,8 @@ export function collectPairs(
         if (query.scope === 'cross-observer' && !differentObservers) continue;
         if (query.scope === 'same-observer' && differentObservers) continue;
         const readings = compareReadings(first, second, taxa, plan.conflictPoints);
-        if (readings.length === 0 || (!query.includeAgreements && !readings.some((row) => row.exceedsThreshold))) {
+        if (readings.length === 0 || (!query.includeAgreements
+          && !readings.some((row) => row.exceedsThreshold || row.uncertain))) {
           continue;
         }
         results.push({ cellId: cell.id, stratumId: cell.stratumId, first, second, differentObservers, readings });
@@ -62,15 +69,29 @@ export function collectPairs(
   return results;
 }
 
+const pointPercent = (reading: CoverReading | undefined): number | null =>
+  reading && reading.value.kind === 'percent' ? reading.value.percent : null;
+
 function compareReadings(first: Observation, second: Observation, taxa: readonly string[], threshold: number) {
-  const values = (entry: Observation) => new Map(entry.readings.map((reading) => [reading.taxonId, reading.percent]));
+  const values = (entry: Observation) => new Map(entry.readings.map((reading) => [reading.taxonId, reading]));
   const a = values(first);
   const b = values(second);
   return taxa.flatMap((taxonId): PairReading[] => {
-    const firstPercent = a.get(taxonId);
-    const secondPercent = b.get(taxonId);
-    if (firstPercent === undefined || secondPercent === undefined) return [];
-    const difference = Math.abs(firstPercent - secondPercent);
-    return [{ taxonId, firstPercent, secondPercent, difference, exceedsThreshold: difference > threshold }];
+    const firstReading = a.get(taxonId);
+    const secondReading = b.get(taxonId);
+    if (!firstReading || !secondReading) return [];
+    const gap = coverGap(firstReading.value, secondReading.value);
+    const verdict = thresholdVerdict(firstReading.value, secondReading.value, threshold);
+    return [{
+      taxonId,
+      firstPercent: pointPercent(firstReading),
+      secondPercent: pointPercent(secondReading),
+      minimumGap: gap.minimumGap,
+      maximumGap: gap.maximumGap,
+      gapText: gapLabel(gap),
+      verdict,
+      exceedsThreshold: verdict === 'exceeds',
+      uncertain: verdict === 'uncertain',
+    }];
   });
 }

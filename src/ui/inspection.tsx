@@ -4,6 +4,7 @@ import type { SurveyPlan } from '../design/plan';
 import type { Snapshot } from '../journal/survey';
 import { inspectVisit, type InspectionArea, type InspectionIssue } from '../quality/inspection';
 import type { Observer, Taxonomy } from '../taxonomy/register';
+import type { CoverScale } from '../observations/scales';
 import { Action, Panel, Picker } from './controls';
 import type { Destination } from './operations';
 import { ui } from './theme';
@@ -16,11 +17,12 @@ const areas: { id: InspectionArea; label: string }[] = [
 const severityOptions = [{ id: '*', label: 'All items' }, { id: 'attention', label: 'Needs attention' }];
 const PAGE = 12;
 
-export function InspectionScreen({ plan, state, roster, registers, visitId, onOpen }: {
+export function InspectionScreen({ plan, state, roster, registers, scales, visitId, onOpen }: {
   plan: SurveyPlan;
   state: Snapshot;
   roster: readonly Observer[];
   registers: readonly Taxonomy[];
+  scales: readonly CoverScale[];
   visitId: string;
   onOpen: (destination: Destination, cellId?: string) => void;
 }) {
@@ -28,8 +30,8 @@ export function InspectionScreen({ plan, state, roster, registers, visitId, onOp
   const [severity, setSeverity] = useState('*');
   const [limit, setLimit] = useState(PAGE);
   const [expanded, setExpanded] = useState<string>();
-  const result = useMemo(() => inspectVisit({ plan, state, visitId, roster, registers }),
-    [plan, registers, roster, state, visitId]);
+  const result = useMemo(() => inspectVisit({ plan, state, visitId, roster, registers, scales }),
+    [plan, registers, roster, scales, state, visitId]);
   const attention = result.issues.filter((issue) => issue.severity === 'attention');
   const entries = result.issues.filter((issue) => (area === '*' || area === issue.area)
     && (severity === '*' || severity === issue.severity));

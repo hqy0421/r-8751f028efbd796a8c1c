@@ -76,7 +76,11 @@ function CampaignCard({ visit, onOpen }: { visit: CampaignVisit; onOpen: (id: st
     {visit.coverage && <>
       <Text style={ui.text}>{visit.rawCount} original records · {visit.coverage.effectiveCells} effective cells</Text>
       {visit.metrics.map((metric) => <Text key={metric.taxonId} style={ui.text}>
-        {metric.taxonId} · {metric.percent == null ? 'no estimate' : `${metric.percent.toFixed(1)}%`}
+        {metric.taxonId} · {metric.percent == null
+          ? (metric.percentLower == null
+            ? 'no estimate'
+            : `${metric.percentLower.toFixed(1)}–${metric.percentUpper!.toFixed(1)}% (class band)`)
+          : `${metric.percent.toFixed(1)}%`}
         {' · '}{metric.samples} cells across {metric.representedStrata} strata
       </Text>)}
     </>}

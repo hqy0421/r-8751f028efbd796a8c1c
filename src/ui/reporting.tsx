@@ -9,15 +9,23 @@ function percent(value: number | null) {
   return value == null ? 'No estimate' : `${value.toFixed(1)}%`;
 }
 
+function estimateText(lower: number | null, upper: number | null, point: number | null, censored: boolean) {
+  if (lower == null || upper == null) return 'No estimate';
+  if (!censored || point != null) return percent(point ?? lower);
+  return `${lower.toFixed(1)}–${upper.toFixed(1)}% (class interval)`;
+}
+
 function CoverageView({ coverage }: { coverage: Coverage }) {
   return <>
     <Text style={ui.bold}>{coverage.effectiveCells} of {coverage.plannedCells} planned cells effective</Text>
     <Text style={ui.text}>Missing · {coverage.missingCells.join(', ') || 'none'}</Text>
     <Text style={ui.text}>Unresolved · {coverage.unresolvedCells.join(', ') || 'none'}</Text>
     {coverage.species.map((species) => <View key={species.taxonId} style={ui.separator}>
-      <Text style={ui.bold}>{species.taxonId} · {percent(species.percent)}</Text>
+      <Text style={ui.bold}>{species.taxonId} · {estimateText(species.percentLower, species.percentUpper, species.percent, species.intervalCensored)}</Text>
       {species.strata.map((layer) => <Text key={layer.stratumId} style={ui.text}>
-        {layer.stratumId} · {layer.samples.length} cells · {percent(layer.mean)} · weight {layer.weight}
+        {layer.stratumId} · {layer.samples.length} cells · {layer.mean == null
+          ? (layer.meanLower == null ? 'No estimate' : `${layer.meanLower.toFixed(1)}–${layer.meanUpper!.toFixed(1)}%`)
+          : `${layer.mean.toFixed(1)}%`} · weight {layer.weight}
       </Text>)}
     </View>)}
   </>;

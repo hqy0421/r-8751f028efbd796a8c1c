@@ -2,6 +2,7 @@ import { visitLayout, type SurveyPlan } from '../design/plan';
 import type { Snapshot } from '../journal/survey';
 import { evaluateVisit } from '../review/decisions';
 import type { Observer, Taxonomy } from '../taxonomy/register';
+import { requireScale, type CoverScale } from '../observations/scales';
 import type { Observation } from '../observations/readings';
 
 export type InspectionArea = 'field' | 'review' | 'filing';
@@ -27,15 +28,17 @@ type CheckContext = {
   visitId: string;
   roster: readonly Observer[];
   registers: readonly Taxonomy[];
+  scales: readonly CoverScale[];
 };
 
-export function inspectVisit({ plan, state, visitId, roster, registers }: CheckContext): Inspection {
+export function inspectVisit({ plan, state, visitId, roster, registers, scales }: CheckContext): Inspection {
   const { visit, quadrat } = visitLayout(plan, visitId);
   const observations = state.observations.filter((row) => row.visitId === visitId);
   const decisions = state.decisions.filter((row) => row.visitId === visitId);
   const archives = state.archives.filter((row) => row.coverage.visitId === visitId);
   const issues: InspectionIssue[] = [];
   const registered = new Map(registers.map((register) => [register.id, register]));
+  const scaleIds = new Set(scales.map((scale) => scale.id));
   const members = new Map(roster.map((member) => [member.id, member]));
   const cells = new Map(quadrat.cells.map((cell) => [cell.id, cell]));
   const origins = new Map(state.origins.map((origin) => [origin.id, origin]));
@@ -64,6 +67,9 @@ export function inspectVisit({ plan, state, visitId, roster, registers }: CheckC
     if (!qualified(members.get(observation.observerId), 'observer', visit.observedOn)) {
       add('observer-qualification', 'Check the observer’s qualification for the scheduled visit date.');
     }
+    if (!scaleIds.has(observation.scaleId)) {
+      add('scale-reference', 'The cover-class standard for this reading is no longer available; the record cannot be re-interpreted.');
+    }
     const register = registered.get(observation.taxonomyId);
     if (!register) {
       add('register-reference', 'The register required for this reading is absent.');
@@ -72,6 +78,10 @@ export function inspectVisit({ plan, state, visitId, roster, registers }: CheckC
     const unrecognized = getUnknownReadings(observation, register);
     if (unrecognized.length > 0) {
       add('code-reference', `Check the stored code assignments for ${unrecognized.join(', ')}.`);
+    }
+    const outsideBand = getOutOfBandReadings(observation, scales);
+    if (outsideBand.length > 0) {
+      add('class-band', `A stored class falls outside ${observation.scaleId}: ${outsideBand.join(', ')}.`);
     }
   }
 
@@ -84,6 +94,16 @@ export function inspectVisit({ plan, state, visitId, roster, registers }: CheckC
         severity: 'advisory',
         message: 'There are no readings for this planned cell.',
         references: [],
+        cellId: cell.cellId,
+      });
+    }
+    if (cell.uncertainTaxa.length > 0 && !cell.effective) {
+      issues.push({
+        code: 'inconclusive',
+        area: 'review',
+        severity: 'attention',
+        message: `Evidence is inconclusive for ${cell.uncertainTaxa.join(', ')}: a class band straddles the review threshold. A reviewer must adjudicate the original records.`,
+        references: cell.observations.map((observation) => observation.id),
         cellId: cell.cellId,
       });
     }
@@ -164,4 +184,16 @@ function qualified(member: Observer | undefined, role: Observer['role'], date: s
 function getUnknownReadings(observation: Observation, register: Taxonomy) {
   const codes = new Map(register.taxa.map((item) => [item.code, item.id]));
   return observation.readings.flatMap((reading) => codes.get(reading.code) === reading.taxonId ? [] : [reading.code]);
+}
+
+function getOutOfBandReadings(observation: Observation, scales: readonly CoverScale[]) {
+  let scale: CoverScale | undefined;
+  try {
+    scale = requireScale(scales, observation.scaleId);
+  } catch {
+    return [];
+  }
+  const classIds = new Set(scale.classes.map((band) => band.id));
+  return observation.readings.flatMap((reading) =>
+    reading.value.kind === 'class' && !classIds.has(reading.value.classId) ? [reading.code] : []);
 }

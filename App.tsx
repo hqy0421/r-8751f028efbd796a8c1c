@@ -177,7 +177,7 @@ function FieldNotebook() {
           {tool === 'directory' && <DirectoryScreen key={visitId} snapshot={snapshot} plan={journal.plan}
             roster={journal.roster} registers={journal.registers} visit={visit} />}
           {tool === 'inspection' && <InspectionScreen key={visitId} plan={journal.plan} state={snapshot}
-            visitId={visitId} roster={journal.roster} registers={journal.registers}
+            visitId={visitId} roster={journal.roster} registers={journal.registers} scales={journal.scales}
             onOpen={(destination, cellId) => { openVisit(visitId, destination); setInitialCell(cellId); }} />}
         </>}
       </>}

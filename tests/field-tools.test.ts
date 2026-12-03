@@ -23,7 +23,7 @@ const kinds: Kind[] = ['observation', 'decision', 'origin', 'archive'];
 async function training() {
   const storage = new MemoryJournal();
   await installTraining(storage);
-  return new SurveyJournal(storage, undefined, undefined, undefined, () => TRAINING_TIME);
+  return new SurveyJournal(storage, undefined, undefined, undefined, undefined, () => TRAINING_TIME);
 }
 
 test('worklist filters by date, quadrat and current review status', async () => {
@@ -32,7 +32,9 @@ test('worklist filters by date, quadrat and current review status', async () => 
   const schedule = buildSchedule(FIELD_PLAN, state, { filter: 'review', search: 'opening alder' });
   assert.equal(schedule.matching, 1);
   assert.deepEqual(schedule.days[0]?.visits.map((row) => row.visit.id), [visitId]);
-  assert.equal(schedule.days[0]?.needsReview, 1);
+  // E1 is inconclusive (class band straddles the threshold) and E2 is a
+  // definite conflict; both keep the visit in the review queue.
+  assert.equal(schedule.days[0]?.needsReview, 2);
   assert.equal(schedule.days[0]?.remainingCells, 1);
   assert.equal(buildSchedule(FIELD_PLAN, state, { filter: 'review', siteId: 'Q02' }).matching, 0);
   assert.throws(() => buildSchedule(FIELD_PLAN, state, { filter: 'all', since: '2026-02-30' }), /calendar/);
@@ -43,9 +45,13 @@ test('layout preserves planned offsets and separates a route for unresolved cell
   const state = await journal.snapshot();
   const map = buildSurveyMap(FIELD_PLAN, state, visitId);
   assert.equal(map.recorded, true);
-  const route = walkOrder(map.points, 'conflict', 'E1');
-  assert.deepEqual(route.legs.map((row) => row.stop.id), ['E2']);
-  assert.equal(route.distanceM, 2);
+  // Both the inconclusive E1 and the conflicting E2 need a field revisit.
+  // Starting at E1 visits E1 first (zero-length leg), then E2 two metres north.
+  const fromE1 = walkOrder(map.points, 'conflict', 'E1');
+  assert.deepEqual(fromE1.legs.map((row) => row.stop.id), ['E1', 'E2']);
+  assert.equal(fromE1.distanceM, 2);
+  const fromInner = walkOrder(map.points, 'conflict', 'I1');
+  assert.deepEqual(fromInner.legs.map((row) => row.stop.id).sort(), ['E1', 'E2']);
   const geo = fieldGeoJson(map, visitId);
   assert.equal(geo.features[0]?.properties.cell, 'E1');
   const firstLongitude = geo.features[0]?.geometry?.coordinates[0];
@@ -57,7 +63,7 @@ test('layout preserves planned offsets and separates a route for unresolved cell
   assert.ok(fieldGeoJson(unmarked, 'Q02-A').features.every((feature) => feature.geometry === null));
 });
 
-test('calibration uses distinct original pairs and keeps signed differences in crew order', async () => {
+test('calibration keeps exact signed differences and flags inconclusive band gaps', async () => {
   const journal = await training();
   const state = await journal.snapshot();
   const pairs = collectPairs(FIELD_PLAN, state.observations, visitId, {
@@ -65,13 +71,21 @@ test('calibration uses distinct original pairs and keeps signed differences in c
     taxonId: 'moss',
     includeAgreements: false,
   });
-  assert.equal(pairs.length, 1);
-  assert.equal(pairs[0]?.cellId, 'E2');
+  const cells = pairs.map((pair) => pair.cellId).sort();
+  assert.deepEqual(cells, ['E1', 'E2']);
+  const e2 = pairs.find((pair) => pair.cellId === 'E2')!;
   const row = summarizeCalibration(pairs)[0];
   assert.equal(row?.firstObserver, 'jules');
   assert.equal(row?.secondObserver, 'mei');
-  assert.equal(row?.meanSignedDifference, -20);
-  assert.match(calibrationPairsTable(visitId, 'cross-observer', pairs), /observation-5,50,jules,observation-6,70,20,true/);
+  // The E2 point-vs-point pair still yields its exact signed difference.
+  assert.equal(e2.readings[0]?.verdict, 'exceeds');
+  assert.equal(e2.readings[0]?.minimumGap, 20);
+  // The E1 class band can gap the 33% re-read by anywhere from 8 to 28 points.
+  const e1 = pairs.find((pair) => pair.cellId === 'E1')!;
+  assert.equal(e1.readings[0]?.verdict, 'uncertain');
+  assert.equal(e1.readings[0]?.minimumGap, 8);
+  assert.equal(e1.readings[0]?.maximumGap, 28);
+  assert.match(calibrationPairsTable(visitId, 'cross-observer', pairs), /uncertain/);
 });
 
 test('history cursor and reading citations distinguish earlier decisions from active entries', async () => {
@@ -105,15 +119,19 @@ test('campaign filing, qualifications and inspection use the visit and evidence 
   const filed = archived.visits.find((entry) => entry.visit.id === visitId);
   assert.equal(open?.rawCount, 7);
   assert.equal(filed?.rawCount, 6);
-  assert.match(campaignTable(archived), /Q01-B,2026-08-18,No filed report,moss,,,,,,,/);
+  assert.match(campaignTable(archived), /Q01-B,2026-08-18,No filed report,moss,,,,false,,,,,,/);
   const effort = effortForVisits(state, journal.roster, archived, 'last-archive');
   assert.equal(effort.reduce((total, row) => total + row.readings, 0), 6);
   assert.equal(visitDirectory(journal.roster, state, 'Q01-B', '2026-08-18')
     .find((person) => person.id === 'sam')?.available, false);
   assert.equal(catalogForVisit(journal.plan, journal.registers, state, 'Q01-B')
     .find((entry) => entry.id === '2026a')?.observations, 0);
-  const report = inspectVisit({ plan: journal.plan, state, visitId, roster: journal.roster, registers: journal.registers });
+  const report = inspectVisit({
+    plan: journal.plan, state, visitId, roster: journal.roster,
+    registers: journal.registers, scales: journal.scales,
+  });
   assert.ok(report.issues.some((issue) => issue.code === 'recheck' && issue.cellId === 'E2'));
+  assert.ok(report.issues.some((issue) => issue.code === 'inconclusive' && issue.cellId === 'E1'));
   assert.ok(report.issues.some((issue) => issue.code === 'filed-before-new-evidence'
     && issue.references.includes('observation-10')));
   assert.equal(csvCell('=2+2'), "'=2+2");

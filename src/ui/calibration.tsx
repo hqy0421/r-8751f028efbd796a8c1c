@@ -93,7 +93,7 @@ export function CalibrationScreen({ plan, state, roster, visitId, onError }: {
 function CalibrationSummary({ row, names }: { row: CalibrationRow; names: ReadonlyMap<string, string> }) {
   return <View style={ui.separator}>
     <Text style={ui.bold}>{row.taxonId} · {member(names, row.firstObserver)} / {member(names, row.secondObserver)}</Text>
-    <Text style={ui.text}>{row.cells} cells · {row.comparisons} pairs · {row.aboveThreshold} above threshold</Text>
+    <Text style={ui.text}>{row.cells} cells · {row.comparisons} pairs · {row.aboveThreshold} above threshold · {row.uncertain} inconclusive</Text>
     <Text style={ui.text}>
       Mean absolute difference {row.meanDifference.toFixed(1)} points · largest {row.largestDifference.toFixed(1)}
     </Text>
@@ -106,9 +106,14 @@ function PairDetail({ pair, names }: { pair: RepeatPair; names: ReadonlyMap<stri
     <Text style={ui.bold}>{pair.cellId} · {pair.stratumId}</Text>
     <Text style={ui.text}>{member(names, pair.first.observerId)} · {pair.first.id} · {pair.first.enteredAt}</Text>
     <Text style={ui.text}>{member(names, pair.second.observerId)} · {pair.second.id} · {pair.second.enteredAt}</Text>
-    {pair.readings.map((reading) => <Text key={reading.taxonId} style={reading.exceedsThreshold ? ui.notice : ui.text}>
-      {reading.taxonId} · {reading.firstPercent}% / {reading.secondPercent}% · {reading.difference.toFixed(1)} points
-    </Text>)}
+    {pair.readings.map((reading) => {
+      const style = reading.exceedsThreshold ? ui.notice : ui.text;
+      const verdict = reading.verdict === 'exceeds' ? 'above threshold'
+        : reading.verdict === 'uncertain' ? 'inconclusive (band straddles threshold)' : 'within threshold';
+      return <Text key={reading.taxonId} style={style}>
+        {reading.taxonId} · gap {reading.gapText} points · {verdict}
+      </Text>;
+    })}
   </View>;
 }
 

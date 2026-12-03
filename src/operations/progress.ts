@@ -11,6 +11,7 @@ export type FieldCell = {
   records: number;
   observerIds: readonly string[];
   conflictTaxa: readonly string[];
+  uncertainTaxa: readonly string[];
   effectiveId?: string;
   decisionId?: string;
 };
@@ -55,6 +56,7 @@ export function inspectProgress(plan: SurveyPlan, state: Snapshot, visitId: stri
       records: records.length,
       observerIds: Array.from(new Set(records.map((record) => record.observerId))),
       conflictTaxa: row?.conflictTaxa ?? [],
+      uncertainTaxa: row?.uncertainTaxa ?? [],
       effectiveId: row?.effective?.id,
       decisionId: row?.decision?.id,
     };

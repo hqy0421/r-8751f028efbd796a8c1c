@@ -31,15 +31,18 @@ test('production SQLite journals a training survey, resolves the conflict and re
     assert.equal(await storage.append(0, [rows[0]!.event]), false);
     const journal = new SurveyJournal(storage);
     let state = await journal.snapshot();
-    assert.equal(journal.coverage(state, 'Q01-A').species[0]!.percent, 44);
-    assert.equal(journal.review(state, 'Q01-A')[0]!.observations.length, 3);
+    // E1 is inconclusive (class band straddles the threshold), so only I1's
+    // exact 60% moss reading enters the estimate before review.
+    assert.equal(journal.coverage(state, 'Q01-A').species[0]!.percent, 60);
+    assert.deepEqual(journal.review(state, 'Q01-A')[0]!.uncertainTaxa, ['moss']);
     await journal.decide(8, {
       visitId: 'Q01-A', cellId: 'E2', reviewerId: 'avery',
       chosenId: 'observation-6', reason: 'Checked against the training sheet',
     });
     const saved = await journal.archive(9, 'Q01-A');
-    assert.equal(saved.coverage.species[0]!.percent, 54);
-    assert.equal(saved.coverage.effectiveCells, 3);
+    assert.equal(saved.coverage.species[0]!.percent, 64);
+    assert.equal(saved.coverage.effectiveCells, 2);
+    assert.deepEqual(saved.scales.map((scale) => scale.id), ['cover-2026-spring']);
     connection.close();
     connection = new DatabaseSync(file);
     const reopened = new SurveyJournal(new SQLiteJournal(portableAdapter(connection)));
@@ -48,9 +51,9 @@ test('production SQLite journals a training survey, resolves the conflict and re
     assert.equal(reopened.coverage(state, 'Q01-B').species[0]!.percent, 48);
     await reopened.observe(10, OPENING_TRIALS[3]!);
     state = await reopened.snapshot();
-    assert.deepEqual(reopened.coverage(state, 'Q01-A').unresolvedCells, ['E2']);
-    assert.equal(reopened.coverage(state, 'Q01-A').species[0]!.percent, 44);
-    assert.equal(state.archives[0]!.coverage.species[0]!.percent, 54);
+    assert.deepEqual(reopened.coverage(state, 'Q01-A').unresolvedCells, ['E1', 'E2']);
+    assert.equal(reopened.coverage(state, 'Q01-A').species[0]!.percent, 60);
+    assert.equal(state.archives[0]!.coverage.species[0]!.percent, 64);
   } finally {
     connection?.close();
     rmSync(folder, { recursive: true, force: true });

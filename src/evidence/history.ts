@@ -1,5 +1,6 @@
 import type { SurveyPlan } from '../design/plan';
 import { cellPosition } from '../marking/origin';
+import { formatCover } from '../observations/cover';
 import type { Event, Row } from '../journal/survey';
 import type { Observer } from '../taxonomy/register';
 
@@ -97,7 +98,7 @@ function describe(row: Row, visitSites: ReadonlyMap<string, string>): HistoryEnt
       };
     }
     case 'observation': {
-      const { visitId, cellId, observerId, originId, taxonomyId, readings, enteredAt } = event.data;
+      const { visitId, cellId, observerId, originId, taxonomyId, scaleId, readings, enteredAt } = event.data;
       return {
         ...base,
         visitId,
@@ -107,8 +108,8 @@ function describe(row: Row, visitSites: ReadonlyMap<string, string>): HistoryEnt
         date: enteredAt,
         title: 'Field readings recorded',
         details: [
-          `Origin ${originId} · Register ${taxonomyId}`,
-          ...readings.map((reading) => `${reading.code}: ${reading.percent}%`),
+          `Origin ${originId} · Register ${taxonomyId} · Scale ${scaleId}`,
+          ...readings.map((reading) => `${reading.code}: ${formatCover(reading.value)}`),
         ],
       };
     }

@@ -15,6 +15,9 @@ export type CampaignFilter = {
 export type SurveyMetric = {
   taxonId: string;
   percent: number | null;
+  percentLower: number | null;
+  percentUpper: number | null;
+  intervalCensored: boolean;
   samples: number;
   representedStrata: number;
 };
@@ -85,6 +88,9 @@ export function campaignRollup(plan: SurveyPlan, state: Snapshot, filter: Campai
       return {
         taxonId,
         percent: species?.percent ?? null,
+        percentLower: species?.percentLower ?? null,
+        percentUpper: species?.percentUpper ?? null,
+        intervalCensored: species?.intervalCensored ?? false,
         samples: layers.reduce((total, layer) => total + layer.samples.length, 0),
         representedStrata: layers.filter((layer) => layer.samples.length > 0).length,
       };

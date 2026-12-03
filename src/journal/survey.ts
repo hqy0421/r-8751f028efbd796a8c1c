@@ -3,6 +3,7 @@ import { calculateCoverage } from '../coverage/summary';
 import { FIELD_PLAN, requiredById, type SurveyPlan } from '../design/plan';
 import { confirmOrigin, type Fix, type Origin } from '../marking/origin';
 import { recordObservation, type Observation, type ObservationDraft } from '../observations/readings';
+import { COVER_SCALES, type CoverScale } from '../observations/scales';
 import { approveDecision, evaluateVisit, type Decision, type DecisionDraft } from '../review/decisions';
 import { OBSERVERS, TAXONOMIES, type Observer, type Taxonomy } from '../taxonomy/register';
 
@@ -40,6 +41,7 @@ export class SurveyJournal {
     readonly plan: SurveyPlan = FIELD_PLAN,
     readonly roster: readonly Observer[] = OBSERVERS,
     readonly registers: readonly Taxonomy[] = TAXONOMIES,
+    readonly scales: readonly CoverScale[] = COVER_SCALES,
     private readonly clock = () => new Date().toISOString(),
   ) {}
 
@@ -89,7 +91,7 @@ export class SurveyJournal {
 
   async observe(expectedRevision: number, draft: ObservationDraft): Promise<Observation> {
     const state = await this.current(expectedRevision);
-    const data = recordObservation(this.plan, this.roster, this.registers, state.origins, draft,
+    const data = recordObservation(this.plan, this.roster, this.registers, this.scales, state.origins, draft,
       `observation-${state.revision + 1}`, this.clock());
     await this.save(state.revision, { kind: 'observation', data });
     return data;
@@ -107,7 +109,7 @@ export class SurveyJournal {
   async archive(expectedRevision: number, visitId: string): Promise<Archive> {
     const state = await this.current(expectedRevision);
     const data = assembleArchive(this.plan, state.origins, state.observations, state.decisions, this.registers,
-      this.roster, visitId, state.revision, this.clock(), `archive-${state.revision + 1}`);
+      this.scales, this.roster, visitId, state.revision, this.clock(), `archive-${state.revision + 1}`);
     await this.save(state.revision, { kind: 'archive', data });
     return data;
   }
